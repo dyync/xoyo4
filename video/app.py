@@ -73,14 +73,16 @@ def export_frames_to_video(frames, output_path, fps=10):
         raise ImportError("Neither OpenCV nor imageio are available. Please install one of them:\n"
                          "pip install opencv-python\nor\npip install imageio")
 
-def generate_video(prompt, req_video_image, model_id, device, torch_dtype, variant, decode_chunk_size, motion_bucket_id, noise_aug_strength, fps, output_path):
+def generate_video(model_id, input_image_path, device, torch_dtype, variant, 
+                  decode_chunk_size=8, motion_bucket_id=180, noise_aug_strength=0.1,
+                  output_path="olol.mp4", fps=10):  # Changed path
     try:
         print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] trying to load pipeline: {model_id}')
         load_pipeline(model_id, device, torch_dtype, variant)
         print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] Pipeline loaded!')
         
         # Load input image
-        input_image = Image.open(req_video_image)
+        input_image = Image.open(input_image_path)
         
         start_time = time.time()
         print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] generating video from image: {input_image_path}')
@@ -98,9 +100,7 @@ def generate_video(prompt, req_video_image, model_id, device, torch_dtype, varia
         
         processing_time = time.time() - start_time
         print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] finished generating video! Saved to {output_path} in {processing_time:.2f}s')
-        print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] changing output_path {output_path}')
-        output_path = f'/usr/src/app/video/{output_path}'
-        print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] output_path changed! ->  {output_path}')
+        
         return {
             "output_path": output_path,
             "processing_time": f"{processing_time:.2f}s",
@@ -113,21 +113,6 @@ def generate_video(prompt, req_video_image, model_id, device, torch_dtype, varia
             "error": str(e),
             "status": "failed"
         }
-
-
-def prompt_to_filename(prompt, extension="mp4", add_timestamp=False):
-    filename = prompt.lower()
-    filename = re.sub(r'[^\w\s-]', '', filename)
-    filename = re.sub(r'[-\s]+', '_', filename)
-    filename = filename.strip('_')
-
-    if add_timestamp:
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{filename}_{timestamp}"
-    
-    return f"{filename}.{extension}"
-
-
 
 redis_connection = None
 
@@ -174,21 +159,17 @@ async def generate(request: Request):
             print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] trying to generate video...')
             logging.info(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] [generate_video] trying to generate video...')
             
-            req_video_path = prompt_to_filename(req_data["video_prompt"])
-
-
             result = generate_video(
-                req_data["video_prompt"],
-                req_data["video_image"],
-                req_data["video_model"],
-                req_data["video_device"],
-                req_data["video_compute_type"],
-                req_data["video_variant"],
-                req_data["video_decode_chunk_size"],
-                req_data["video_motion_bucket_id"],
-                req_data["video_noise_aug_strength"],
-                req_data["video_fps"],
-                req_video_path
+                req_data["model_id"],
+                req_data["input_image_path"],
+                req_data["device"],
+                eval(req_data["torch_dtype"]),
+                req_data.get("variant", "fp16"),
+                req_data.get("decode_chunk_size", 8),
+                req_data.get("motion_bucket_id", 180),
+                req_data.get("noise_aug_strength", 0.1),
+                req_data.get("output_path", "output_svd.mp4"),
+                req_data.get("fps", 10)
             )
             
             return JSONResponse({"result_status": 200, "result_data": result})
@@ -198,4 +179,4 @@ async def generate(request: Request):
         return JSONResponse({"result_status": 500, "result_data": str(e)})
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=f'{os.getenv("VIDEO_IP")}', port=int(os.getenv("VIDEO_PORT")))
+    uvicorn.run(app, host=f'{os.getenv("VID_IP")}', port=int(os.getenv("VID_PORT")))
